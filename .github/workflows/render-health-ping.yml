@@ -1,0 +1,19 @@
+name: Ping Render health endpoint
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request health endpoint
+        run: >-
+          curl --fail --show-error --silent
+          --max-time 180
+          --retry 2
+          --retry-all-errors
+          --retry-delay 5
+          https://primate-core.onrender.com/actuator/health

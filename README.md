@@ -137,10 +137,11 @@ Switch the instance type to **Starter** when cold starts get in users' way or yo
 
 `http://localhost:8080/admin` is an operations page served by the backend. Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` to turn it on; the browser asks for them. Without both, `/admin` answers 404.
 
-The page has three tabs. The open tab is kept in the URL (`/admin#sheets`, `#garmin`, `#users`), and each tab's label flags a running job or a failure so it shows from any tab.
+The page has four tabs. The open tab is kept in the URL (`/admin#sheets`, `#garmin`, `#ingredients`, `#users`), and each tab's label flags a running job or a failure so it shows from any tab.
 
 - **Google Sheets:** the Sheets job with its schedule, next run and whether it is running, plus **Run now**, and the last 20 sync runs with status, duration, totals, per-table counts and warnings.
 - **Garmin:** the Garmin job with **Run now**, then sync health: connected users, last sync outcome counts, and users whose last sync failed with the error and a **Sync Garmin** button that backfills 30 days for that user.
+- **Ingredients:** searchable shared ingredient catalog with add and edit forms for nutrients per base amount. Changes apply wherever the shared ingredient is used; the Sheets sync can subsequently replace matching ingredient values.
 - **Users:** searchable list with onboarding progress, meal and workout counts, time zone and Garmin status (up to 1,000 users).
 
 **Run now** takes the same ShedLock lock as the scheduled run, so the two never overlap on any instance; it works even when the schedule is off and runs in the background.
@@ -152,7 +153,9 @@ Security: the login is HTTP Basic, so serve the backend over HTTPS anywhere but 
 | Endpoint | Description |
 | --- | --- |
 | `GET /admin` | The page |
-| `GET /admin/api/overview` | Jobs, last 20 Sheets runs, users, as JSON |
+| `GET /admin/api/overview` | Jobs, last 20 Sheets runs, users, ingredients, as JSON |
+| `POST /admin/api/ingredients` | Add a shared ingredient; requires a name, base quantity and unit; nutrient values default to zero |
+| `PUT /admin/api/ingredients/{id}` | Edit a shared ingredient; requires the same fields as create; 404 if the ingredient is missing |
 | `POST /admin/api/jobs/{id}/run` | Start a job (`sheets-sync` or `garmin-sync`): 202, or 409 if already running. Optional `date` or `timestamp` (defaults to current date for `garmin-sync`) |
 | `POST /admin/api/users/{id}/garmin-sync` | Sync one user's Garmin data: 202, 404 for an unknown user, 409 if Garmin isn't connected. Optional `date` or `timestamp` |
 
@@ -191,7 +194,7 @@ Liquibase changelogs live in `src/main/resources/db/changelog/`. Add a new numbe
 | `shedlock` | Keeps each scheduled job to one instance at a time |
 | `sheets_sync_run` | One row per Google Sheets sync: status, per-table counts, warnings, error |
 
-The ingredient catalog has no UI. It is seeded from `ingredient-catalog.csv` when the database is initialized. The Sheets sync inserts or replaces ingredients by name, so Sheet values remain authoritative after syncs and later deploys.
+The ingredient catalog is seeded from `ingredient-catalog.csv` when the database is initialized. Admins can view and add ingredients from the **Ingredients** tab on `/admin`. The Sheets sync inserts or replaces ingredients by name, so Sheet values remain authoritative after syncs and later deploys.
 
 ## Garmin sync
 

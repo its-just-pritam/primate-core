@@ -38,6 +38,10 @@
   .job { border: 1px solid var(--border); border-radius: 8px; padding: 14px; display: grid; gap: 8px; }
   .job .row { display: flex; align-items: center; gap: 8px; }
   .job h3 { margin: 0; font-size: 14px; flex: 1; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .form-grid label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+  .form-grid input { width: 100%; min-width: 0; font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+  .form-actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
   .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .stat { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; min-width: 110px; }
   .stat b { display: block; font-size: 18px; }
@@ -77,6 +81,7 @@
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button class="tab" type="button" role="tab" id="tab-sheets" aria-controls="panel-sheets" data-tab="sheets">Google Sheets <span id="badge-sheets"></span></button>
     <button class="tab" type="button" role="tab" id="tab-garmin" aria-controls="panel-garmin" data-tab="garmin">Garmin <span id="badge-garmin"></span></button>
+    <button class="tab" type="button" role="tab" id="tab-ingredients" aria-controls="panel-ingredients" data-tab="ingredients">Ingredients <span id="badge-ingredients"></span></button>
     <button class="tab" type="button" role="tab" id="tab-users" aria-controls="panel-users" data-tab="users">Users <span id="badge-users"></span></button>
   </nav>
   <span class="spacer"></span>
@@ -111,6 +116,39 @@
       <div id="users" class="table-wrap" style="margin-top:12px"></div>
     </section>
   </div>
+  <div class="panel" role="tabpanel" id="panel-ingredients" aria-labelledby="tab-ingredients" hidden>
+    <section>
+      <h2 id="ingredient-form-title">Add ingredient</h2>
+      <p class="muted small">Enter nutrient values for the base amount, such as 100 g or 1 piece. Changes affect every recipe that uses this shared ingredient.</p>
+      <form id="ingredient-form">
+        <div class="form-grid">
+          <label>Name *<input name="name" required maxlength="200"></label>
+          <label>Base amount *<input name="baseQuantity" type="number" min="0.000001" step="any" value="100" required></label>
+          <label>Unit *<input name="unit" required value="g" maxlength="40" placeholder="g, ml, piece"></label>
+          <label>Calories (kcal)<input name="calories" type="number" min="0" step="any" value="0"></label>
+          <label>Protein (g)<input name="protein" type="number" min="0" step="any" value="0"></label>
+          <label>Carbohydrates (g)<input name="carbs" type="number" min="0" step="any" value="0"></label>
+          <label>Fat (g)<input name="fats" type="number" min="0" step="any" value="0"></label>
+          <label>Calcium (mg)<input name="calcium" type="number" min="0" step="any" value="0"></label>
+          <label>Iron (mg)<input name="iron" type="number" min="0" step="any" value="0"></label>
+          <label>Potassium (mg)<input name="potassium" type="number" min="0" step="any" value="0"></label>
+          <label>Sodium (mg)<input name="sodium" type="number" min="0" step="any" value="0"></label>
+          <label>Vitamin C (mg)<input name="vitaminC" type="number" min="0" step="any" value="0"></label>
+          <label>Vitamin B12 (µg)<input name="vitaminB12" type="number" min="0" step="any" value="0"></label>
+          <label>Vitamin D (µg)<input name="vitaminD" type="number" min="0" step="any" value="0"></label>
+        </div>
+        <div class="form-actions">
+          <button id="ingredient-submit" class="primary" type="submit">Add ingredient</button>
+          <button id="ingredient-cancel" type="button" hidden>Cancel edit</button>
+        </div>
+      </form>
+    </section>
+    <section>
+      <h2>Ingredient catalog <span id="ingredient-count" class="muted small"></span></h2>
+      <input id="ingredient-search" type="search" placeholder="Search ingredients" aria-label="Search ingredients">
+      <div id="ingredients" class="table-wrap" style="margin-top:12px"></div>
+    </section>
+  </div>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -119,6 +157,7 @@
   const BASE = location.pathname.replace(/\/?$/, '/');
   let data = null;
   let timer = null;
+  let editingIngredientId = null;
   /** Expanded run details, kept open across the automatic refreshes. */
   const openDetails = new Set();
 
@@ -181,8 +220,8 @@
     toast.t = setTimeout(() => el.classList.remove('show'), 3500);
   }
 
-  async function post(url, body) {
-    const opts = { method: 'POST', headers: { 'X-Admin-Request': '1' } };
+  async function post(url, body, method = 'POST') {
+    const opts = { method, headers: { 'X-Admin-Request': '1' } };
     if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
@@ -216,7 +255,7 @@
 
   const isSyncing = (g) => g.lastSyncStartedAt && (!g.lastSyncFinishedAt || g.lastSyncStartedAt > g.lastSyncFinishedAt);
 
-  const TABS = ['sheets', 'garmin', 'users'];
+  const TABS = ['sheets', 'garmin', 'ingredients', 'users'];
 
   /** Shows one tab; the choice lives in the URL hash, so it survives a reload and can be linked to. */
   function showTab(name, focus) {
@@ -235,6 +274,7 @@
   function render() {
     renderJobs();
     renderGarmin();
+    renderIngredients();
     renderRuns();
     renderUsers();
     renderBadges();
@@ -249,7 +289,72 @@
     badge('sheets', job('sheets-sync')?.running || lastRun?.status === 'RUNNING' ? pill('Running', 'warn')
       : lastRun?.status === 'FAILED' ? pill('Failed', 'bad') : null);
     badge('garmin', job('garmin-sync')?.running ? pill('Running', 'warn') : failedGarmin ? pill(failedGarmin + ' failed', 'bad') : null);
+    badge('ingredients', pill(data.ingredients.length, 'idle'));
     badge('users', pill(data.users.length, 'idle'));
+  }
+
+  function renderIngredients() {
+    const all = data.ingredients || [];
+    const query = document.getElementById('ingredient-search').value.trim().toLowerCase();
+    const ingredients = all.filter((i) => !query || i.name.toLowerCase().includes(query) || i.unit.toLowerCase().includes(query));
+    document.getElementById('ingredient-count').textContent = '(' + (query ? ingredients.length + ' of ' : '') + all.length + ')';
+    const container = document.getElementById('ingredients');
+    if (!ingredients.length) {
+      container.replaceChildren(h('div', { class: 'empty' }, query ? 'No ingredients match.' : 'No ingredients yet.'));
+      return;
+    }
+    const number = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
+    container.replaceChildren(h('table', {},
+      h('thead', {}, h('tr', {},
+        h('th', {}, 'Name'), h('th', { class: 'num' }, 'Base amount'), h('th', {}, 'Unit'), h('th', { class: 'num' }, 'Calories'),
+        h('th', { class: 'num' }, 'Protein'), h('th', { class: 'num' }, 'Carbs'), h('th', { class: 'num' }, 'Fat'),
+        h('th', { class: 'num' }, 'Calcium'), h('th', { class: 'num' }, 'Iron'), h('th', { class: 'num' }, 'Potassium'),
+        h('th', { class: 'num' }, 'Sodium'), h('th', { class: 'num' }, 'Vitamin C'), h('th', { class: 'num' }, 'B12'), h('th', { class: 'num' }, 'Vitamin D'), h('th', {}, ''))),
+      h('tbody', {}, ingredients.map((i) => h('tr', {},
+        h('td', {}, i.name), h('td', { class: 'num' }, number(i.baseQuantity)), h('td', {}, i.unit),
+        h('td', { class: 'num' }, number(i.calories)), h('td', { class: 'num' }, number(i.protein)),
+        h('td', { class: 'num' }, number(i.carbs)), h('td', { class: 'num' }, number(i.fats)),
+        h('td', { class: 'num' }, number(i.micros.calcium)), h('td', { class: 'num' }, number(i.micros.iron)),
+        h('td', { class: 'num' }, number(i.micros.potassium)), h('td', { class: 'num' }, number(i.micros.sodium)),
+        h('td', { class: 'num' }, number(i.micros.vitaminC)), h('td', { class: 'num' }, number(i.micros.vitaminB12)),
+        h('td', { class: 'num' }, number(i.micros.vitaminD)),
+        h('td', {}, h('button', { type: 'button', onclick: () => editIngredient(i) }, 'Edit')),
+      ))),
+    ));
+  }
+
+  function editIngredient(ingredient) {
+    editingIngredientId = ingredient.id;
+    const values = {
+      name: ingredient.name,
+      baseQuantity: ingredient.baseQuantity,
+      unit: ingredient.unit,
+      calories: ingredient.calories,
+      protein: ingredient.protein,
+      carbs: ingredient.carbs,
+      fats: ingredient.fats,
+      calcium: ingredient.micros.calcium,
+      iron: ingredient.micros.iron,
+      potassium: ingredient.micros.potassium,
+      sodium: ingredient.micros.sodium,
+      vitaminC: ingredient.micros.vitaminC,
+      vitaminB12: ingredient.micros.vitaminB12,
+      vitaminD: ingredient.micros.vitaminD,
+    };
+    const form = document.getElementById('ingredient-form');
+    for (const [name, value] of Object.entries(values)) form.elements.namedItem(name).value = value;
+    document.getElementById('ingredient-form-title').textContent = 'Edit ingredient';
+    document.getElementById('ingredient-submit').textContent = 'Save changes';
+    document.getElementById('ingredient-cancel').hidden = false;
+    document.getElementById('ingredient-form-title').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function resetIngredientForm() {
+    editingIngredientId = null;
+    document.getElementById('ingredient-form').reset();
+    document.getElementById('ingredient-form-title').textContent = 'Add ingredient';
+    document.getElementById('ingredient-submit').textContent = 'Add ingredient';
+    document.getElementById('ingredient-cancel').hidden = true;
   }
 
   function renderJobs() {
@@ -417,6 +522,27 @@
   showTab(location.hash.slice(1));
   document.getElementById('refresh').addEventListener('click', load);
   document.getElementById('search').addEventListener('input', () => data && renderUsers());
+  document.getElementById('ingredient-search').addEventListener('input', () => data && renderIngredients());
+  document.getElementById('ingredient-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const body = Object.fromEntries(new FormData(form).entries());
+    for (const key of Object.keys(body)) if (key !== 'name' && key !== 'unit') body[key] = Number(body[key]);
+    const button = document.getElementById('ingredient-submit');
+    button.disabled = true;
+    try {
+      const id = editingIngredientId;
+      await post(BASE + 'api/ingredients' + (id == null ? '' : '/' + id), body, id == null ? 'POST' : 'PUT');
+      resetIngredientForm();
+      toast(id == null ? 'Ingredient added' : 'Ingredient updated');
+      await load();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.getElementById('ingredient-cancel').addEventListener('click', resetIngredientForm);
   load();
 </script>
 </body>

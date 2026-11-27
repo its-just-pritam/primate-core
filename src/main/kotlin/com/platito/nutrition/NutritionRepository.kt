@@ -43,6 +43,17 @@ data class PackagedFoodInput(
     val micros: Micronutrients,
 )
 
+data class IngredientInput(
+    val name: String,
+    val baseQuantity: Double,
+    val unit: String,
+    val calories: Double,
+    val protein: Double,
+    val carbs: Double,
+    val fats: Double,
+    val micros: Micronutrients,
+)
+
 @Repository
 class NutritionRepository(private val jdbc: JdbcClient) {
     fun findAllIngredients(): List<IngredientRecord> =
@@ -59,6 +70,48 @@ class NutritionRepository(private val jdbc: JdbcClient) {
                 micros = rs.micros(),
             )
         }.list()
+
+    fun insertIngredient(ingredient: IngredientInput): Long =
+        jdbc.sql(
+            """
+            INSERT INTO ingredient (name, base_quantity, unit, calories, protein, carbs, fats,
+                calcium, iron, potassium, sodium, vitamin_c, vitamin_b12, vitamin_d)
+            VALUES (:name, :baseQuantity, :unit, :calories, :protein, :carbs, :fats,
+                :calcium, :iron, :potassium, :sodium, :vitaminC, :vitaminB12, :vitaminD)
+            RETURNING id
+            """.trimIndent(),
+        ).param("name", ingredient.name).param("baseQuantity", ingredient.baseQuantity).param("unit", ingredient.unit)
+            .param("calories", ingredient.calories).param("protein", ingredient.protein)
+            .param("carbs", ingredient.carbs).param("fats", ingredient.fats)
+            .param("calcium", ingredient.micros.calcium).param("iron", ingredient.micros.iron)
+            .param("potassium", ingredient.micros.potassium).param("sodium", ingredient.micros.sodium)
+            .param("vitaminC", ingredient.micros.vitaminC).param("vitaminB12", ingredient.micros.vitaminB12)
+            .param("vitaminD", ingredient.micros.vitaminD)
+            .query(Long::class.java).single()
+
+    fun ingredientExists(id: Long): Boolean =
+        jdbc.sql("SELECT EXISTS (SELECT 1 FROM ingredient WHERE id = :id)")
+            .param("id", id).query(Boolean::class.java).single()
+
+    fun updateIngredient(id: Long, ingredient: IngredientInput): Int =
+        jdbc.sql(
+            """
+            UPDATE ingredient SET name = :name, base_quantity = :baseQuantity, unit = :unit,
+                calories = :calories, protein = :protein, carbs = :carbs, fats = :fats,
+                calcium = :calcium, iron = :iron, potassium = :potassium, sodium = :sodium,
+                vitamin_c = :vitaminC, vitamin_b12 = :vitaminB12, vitamin_d = :vitaminD
+            WHERE id = :id
+            """.trimIndent(),
+        ).param("id", id).ingredientParams(ingredient).update()
+
+    private fun JdbcClient.StatementSpec.ingredientParams(ingredient: IngredientInput) = this
+        .param("name", ingredient.name).param("baseQuantity", ingredient.baseQuantity).param("unit", ingredient.unit)
+        .param("calories", ingredient.calories).param("protein", ingredient.protein)
+        .param("carbs", ingredient.carbs).param("fats", ingredient.fats)
+        .param("calcium", ingredient.micros.calcium).param("iron", ingredient.micros.iron)
+        .param("potassium", ingredient.micros.potassium).param("sodium", ingredient.micros.sodium)
+        .param("vitaminC", ingredient.micros.vitaminC).param("vitaminB12", ingredient.micros.vitaminB12)
+        .param("vitaminD", ingredient.micros.vitaminD)
 
     fun findIngredientIdsByName(names: Collection<String>): Map<String, Long> {
         if (names.isEmpty()) return emptyMap()
